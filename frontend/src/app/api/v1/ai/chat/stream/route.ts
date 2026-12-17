@@ -17,6 +17,9 @@ import { budgetFallbackText, CLOSING_NUDGE, emptyClosingText, executeToolCalls, 
 import type { CatalogTool, ToolContext } from '@/lib/tools/types'
 import { encodeFrame, withoutFrameMarks } from '@/lib/ai/streamFrames'
 import { openChatRequest } from '@/lib/ai/chatRequest'
+import { collectTurn } from '@/lib/ai/bedrock/collect'
+import { bedrockConfig } from '@/lib/ai/bedrock/settings'
+import { runToolRounds } from '@/lib/ai/tools/loop'
 
 type OllamaTurn = {
   /** Text relayed to the client during this turn. */
@@ -266,6 +269,10 @@ async function streamAgenticConversation(opts: {
     messages.push(...toolResultTurns('ollama', results))
   }
 
+  sendTrace(trace, controller, encoder)
+}
+
+function sendTrace(trace: ToolTraceEntry[], controller: ReadableStreamDefaultController, encoder: TextEncoder) {
   if (trace.length) {
     controller.enqueue(
       encoder.encode(encodeFrame({ type: 'trace', calls: trace.map(t => ({ name: t.name, ok: consultedOk(t) })) }))
@@ -303,13 +310,13 @@ export async function POST(request: Request) {
       }, { status: 400 })
     }
 
-    if (settings.provider !== 'ollama') {
+    if (settings.provider !== 'ollama' && settings.provider !== 'bedrock') {
       // Pour OpenAI et Anthropic, on pourrait aussi implémenter le streaming
       // mais pour l'instant on retourne une erreur
       return NextResponse.json({
         error: lang === 'fr'
-          ? 'Le streaming n\'est supporté que pour Ollama.'
-          : 'Streaming is only supported for Ollama.'
+          ? 'Le streaming est disponible avec Ollama et Amazon Bedrock.'
+          : 'Streaming is supported for Ollama and Amazon Bedrock.'
       }, { status: 400 })
     }
 
@@ -329,23 +336,57 @@ export async function POST(request: Request) {
       cephVisible: await cephAllowedForCaller(),
       ...(assistant.actions ? { actions: assistant.actions } : {}),
     }
-    const wireTools = toolsForProvider('ollama', assistant.tools)
+    const bedrock = settings.provider === 'bedrock' ? bedrockConfig(settings, tenantId) : null
+    const wireTools = toolsForProvider(bedrock ? 'openai' : 'ollama', assistant.tools)
 
     // The SSRF guard's own contract requires every AI route fetching an
     // operator-supplied base URL to go through it; this route used to skip it.
-    const ollamaBase = await validateAIUrl(settings.ollamaUrl)
-
-    const ollamaMessages = ollamaThread(systemPrompt, messages, languageInstruction(uiLocale))
+    const ollamaBase = bedrock ? '' : await validateAIUrl(settings.ollamaUrl)
 
     const encoder = new TextEncoder()
 
     const stream = new ReadableStream({
       async start(controller) {
         try {
+          if (bedrock) {
+            const emit = (text: string) => controller.enqueue(encoder.encode(withoutFrameMarks(text)))
+            let sent = ''
+            const outcome = await runToolRounds({
+              provider: 'openai',
+              tools: assistant.tools,
+              ctx: toolCtx,
+              messages: [{ role: 'system', content: systemPrompt }, ...messages],
+              userText: userTextOf(messages),
+              onToolCalls: calls => {
+                controller.enqueue(encoder.encode(encodeFrame({ type: 'tool', names: calls.map(c => c.name) })))
+              },
+              send: async (thread, mode) => {
+                sent = ''
+                let pending = ''
+                return collectTurn(bedrock, {
+                  model: settings.bedrockModel,
+                  messages: thread,
+                  max_tokens: 1000,
+                  ...(mode !== 'off' && { tools: wireTools }),
+                  ...(mode === 'none' && { tool_choice: 'none' })
+                }, part => {
+                  pending += part
+                  // Hold possible text-form calls until the tool loop classifies the turn.
+                  if (!sent && /^\s*(?:$|\{|`)/.test(pending)) return
+                  emit(pending)
+                  sent += pending
+                  pending = ''
+                }, request.signal)
+              }
+            })
+            if (!sent) emit(outcome.text)
+            sendTrace(outcome.trace, controller, encoder)
+            return
+          }
           await streamAgenticConversation({
             base: ollamaBase,
             model: settings.ollamaModel,
-            messages: ollamaMessages,
+            messages: ollamaThread(systemPrompt, messages, languageInstruction(uiLocale)),
             wireTools,
             tools: assistant.tools,
             ctx: toolCtx,
@@ -354,9 +395,13 @@ export async function POST(request: Request) {
             encoder,
           })
         } catch (e) {
+          if (bedrock) {
+            controller.error(e)
+            return
+          }
           console.error('Stream error:', e)
         } finally {
-          controller.close()
+          if (controller.desiredSize !== null) controller.close()
         }
       }
     })

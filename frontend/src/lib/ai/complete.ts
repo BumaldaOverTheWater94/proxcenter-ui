@@ -5,13 +5,17 @@ import { DEFAULT_TENANT_ID } from '@/lib/tenant/constants'
 import { getTenantInfrastructureScope } from '@/lib/tenant/infraScope'
 
 import { openAiSecrets } from './settingsSecrets'
+import { bedrockChat } from './bedrock/client'
+import { origin, type BedrockConfig } from './bedrock/route'
+import { bedrockConfig } from './bedrock/settings'
 import { validateAIUrl } from './url-guard'
 import { ollamaOptions } from './ollama'
 import type { AiProvider } from './tools/adapters'
 
 /** Where a one-shot completion goes: the provider configured for the tenant. */
 export type AiTarget = {
-  provider: AiProvider
+  provider: AiProvider | 'bedrock'
+  bedrock?: BedrockConfig
   model: string
   baseUrl: string
   apiKey?: string
@@ -28,7 +32,12 @@ async function isIaasTenant(tenantId: string): Promise<boolean> {
 }
 
 /** Identifies a provider and model, so a reading made with another one is not reused. */
-export const aiTargetId = (target: AiTarget | null) => (target ? `${target.provider}:${target.model}` : 'basic')
+export const aiTargetId = (target: AiTarget | null) => {
+  if (!target) return 'basic'
+  if (target.bedrock) return `bedrock:${target.bedrock.service}:${target.bedrock.region}:${target.model}`
+
+  return `${target.provider}:${target.model}`
+}
 
 const LEGACY_OLLAMA_URL = 'http://localhost:11434'
 const LEGACY_OLLAMA_MODEL = 'llama3.1:8b'
@@ -72,6 +81,13 @@ export async function resolveAiTarget(tenantId: string): Promise<AiTarget | null
 
     const settings = openAiSecrets(stored)
 
+    if (settings.provider === 'bedrock') {
+      if (!settings.bedrockModel || (!settings.bedrockIam && !settings.bedrockKey)) return null
+      const bedrock = bedrockConfig(settings, tenantId)
+
+      return { provider: 'bedrock', model: settings.bedrockModel, baseUrl: origin(bedrock), bedrock }
+    }
+
     if (settings.provider === 'openai') {
       const baseUrl = settings.openaiBaseUrl ? await validateAIUrl(settings.openaiBaseUrl) : 'https://api.openai.com/v1'
 
@@ -114,6 +130,15 @@ export async function completeText(target: AiTarget, request: CompletionRequest)
     ...(request.system ? [{ role: 'system', content: request.system }] : []),
     { role: 'user', content: request.user },
   ]
+
+  if (target.provider === 'bedrock') {
+    if (!target.bedrock) throw new Error('Missing Bedrock configuration')
+    const reply = await bedrockChat(target.bedrock, {
+      model: target.model, messages, max_tokens: request.maxTokens
+    }, signal)
+
+    return reply.choices[0]?.message?.content ?? ''
+  }
 
   if (target.provider === 'ollama') {
     const response = await fetch(`${target.baseUrl}/api/chat`, {

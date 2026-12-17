@@ -12,6 +12,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // The IaaS tenant gate is covered by src/lib/ai/iaasTenantAi.test.ts; the caller here is the provider.
 vi.mock("@/lib/tenant/iaasGuard", () => ({ denyIaasTenant: async () => null }))
+vi.mock('@/lib/tenant', () => ({ getCurrentTenantId: async () => 't1' }))
 
 import { callRoute, readJson } from '@/__tests__/setup/route-test'
 
@@ -207,12 +208,30 @@ describe('POST /api/v1/ai/models', () => {
       expect(await readJson<any>(res)).toEqual({ models: ['claude-opus-4-7', 'claude-sonnet-4-5'] })
     })
 
-    it('returns 500 for an unknown provider', async () => {
+    it('lists Bedrock Runtime models and profiles with a stored key', async () => {
+      resolveMaskedAiSecretsMock.mockResolvedValueOnce({ provider: 'bedrock', bedrockKey: 'fixture' })
+      fetchMock.mockResolvedValueOnce(jsonOk({ modelSummaries: [{ modelId: 'amazon.model' }] }))
+        .mockResolvedValueOnce(jsonOk({ inferenceProfileSummaries: [{ inferenceProfileId: 'us.amazon.model' }] }))
+      const res = await callRoute(await importHandler(), { body: { provider: 'bedrock', bedrockKey: '••••••••' } })
+
+      expect(await readJson<any>(res)).toEqual({ models: ['amazon.model', 'us.amazon.model'] })
+      expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer fixture')
+    })
+
+    it('never falls back to the server role for a missing key', async () => {
       const handler = await importHandler()
       const res = await callRoute(handler, { body: { provider: 'bedrock' } })
 
       expect(res.status).toBe(500)
-      expect((await readJson<any>(res)).error).toMatch(/Unknown provider: bedrock/)
+      expect((await readJson<any>(res)).error).toMatch(/Bedrock API key is required/)
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it('returns 500 for an unknown provider', async () => {
+      const res = await callRoute(await importHandler(), { body: { provider: 'unknown' } })
+
+      expect(res.status).toBe(500)
+      expect((await readJson<any>(res)).error).toMatch(/Unknown provider: unknown/)
       expect(fetchMock).not.toHaveBeenCalled()
     })
   })

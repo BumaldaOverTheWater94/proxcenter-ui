@@ -15,6 +15,8 @@ import { cephAllowedForCaller } from '@/lib/ceph/tenantGuard'
 import { toolsForProvider, type AiProvider } from '@/lib/ai/tools/adapters'
 import { runToolRounds, userTextOf, type SendTurn, type ToolMode } from '@/lib/ai/tools/loop'
 import { openChatRequest } from '@/lib/ai/chatRequest'
+import { bedrockChat } from '@/lib/ai/bedrock/client'
+import { bedrockConfig } from '@/lib/ai/bedrock/settings'
 
 function stripTrailingSlashes(value: string): string {
   let end = value.length
@@ -39,7 +41,8 @@ export async function POST(request: Request) {
       }, { status: 400 })
     }
 
-    const provider = settings.provider as AiProvider
+    // The transport returns Chat Completions turns, including tool IDs.
+    const provider = (settings.provider === 'bedrock' ? 'openai' : settings.provider) as AiProvider
 
     if (provider !== 'ollama' && provider !== 'openai' && provider !== 'anthropic') {
       throw new Error(`Unknown provider: ${settings.provider}`)
@@ -121,6 +124,13 @@ export async function POST(request: Request) {
 
         return response.json()
       }
+    } else if (settings.provider === 'bedrock') {
+      const config = bedrockConfig(settings, tenantId)
+      model = settings.bedrockModel
+      initialMessages = [{ role: 'system', content: systemPrompt }, ...messages]
+      send = (msgs, mode) => bedrockChat(config, {
+        model, messages: msgs, max_tokens: 1000, ...toolFields(mode)
+      }, request.signal)
     } else if (provider === 'openai') {
       const openaiBase = stripTrailingSlashes(settings.openaiBaseUrl
         ? await validateAIUrl(settings.openaiBaseUrl)
@@ -206,7 +216,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       response: outcome.text,
-      provider,
+      provider: settings.provider,
       model,
       // What the assistant consulted, so the drawer can show it and an
       // operator can tell a tool failure from a model that stayed vague.

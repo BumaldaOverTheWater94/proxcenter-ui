@@ -1,3 +1,5 @@
+import type { AiTarget } from '@/lib/ai/complete'
+
 import type { ClusterCapacity, NodeCapacity, StoppedAllocation, Thresholds } from './capacity'
 
 /*
@@ -60,7 +62,7 @@ export type PlanItem = PlanLever & {
 }
 
 export type OptimizationPlan = {
-  provider: 'basic' | 'ollama' | 'openai' | 'anthropic'
+  provider: 'basic' | AiTarget['provider']
   model?: string
   generatedAt: string
   summary: string

@@ -40,6 +40,15 @@ describe('aiTargetId', () => {
 })
 
 describe('resolveAiTarget', () => {
+  it('keeps the Bedrock service and region in the analysis cache key', async () => {
+    getSettingMock.mockResolvedValue({ enabled:true, provider:'bedrock', bedrockKey:'fixture', bedrockService:'mantle', bedrockModel:'chat/model' })
+    const target = await resolveAiTarget('t1')
+
+    expect(aiTargetId(target)).toBe('bedrock:mantle:us-east-1:chat/model')
+    fetchMock.mockResolvedValueOnce(reply({choices:[{message:{content:'answer'}}]}))
+    expect(await completeText(target!, {system:'test',user:'request',maxTokens:50,timeoutMs:900})).toBe('answer')
+  })
+
   it('returns no model when the stored AI setting is switched off', async () => {
     getSettingMock.mockResolvedValue({ enabled: false, provider: 'ollama', ollamaUrl: 'http://o', ollamaModel: 'm' })
 

@@ -54,6 +54,14 @@ beforeEach(() => {
 })
 
 describe('GET /api/v1/ai/status', () => {
+  it('reports the selected Bedrock route without the key', async () => {
+    h.settings = { enabled: true, provider: 'bedrock', bedrockModel: 'messages/example', bedrockKey: 'fixture' }
+    const { data } = await readJson<any>(await get())
+
+    expect(data.model).toBe('messages/example')
+    expect(data).not.toHaveProperty('bedrockKey')
+  })
+
   it('tells any user who may chat whether the assistant is on and which model answers, never a key or a URL', async () => {
     h.settings = { enabled: true, provider: 'openai', openaiModel: 'gpt-4.1-nano', openaiKey: 'sk-secret', ollamaUrl: 'http://10.0.0.5:11434' }
 

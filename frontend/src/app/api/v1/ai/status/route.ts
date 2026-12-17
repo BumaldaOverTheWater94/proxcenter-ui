@@ -10,7 +10,9 @@ import { Features } from '@/lib/license/features'
 import { checkPermission, PERMISSIONS } from '@/lib/rbac'
 import { resolveCallerInfraScope } from '@/lib/tenant/iaasGuard'
 
-const MODEL_FIELDS: Record<string, string> = { ollama: 'ollamaModel', openai: 'openaiModel', anthropic: 'anthropicModel' }
+const MODEL_FIELDS: Record<string, string> = {
+  ollama: 'ollamaModel', openai: 'openaiModel', anthropic: 'anthropicModel', bedrock: 'bedrockModel'
+}
 
 /**
  * The action kinds the assistant may propose, empty when actions are off:

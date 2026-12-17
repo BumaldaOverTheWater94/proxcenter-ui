@@ -9,7 +9,7 @@ import { getDateLocale } from '@/lib/i18n/date'
 import { COLORS } from '../../constants'
 import { AiPending, SectionCard } from './ui'
 
-const PROVIDER_LABEL: Record<string, string> = { ollama: 'Ollama', openai: 'OpenAI', anthropic: 'Anthropic' }
+const PROVIDER_LABEL: Record<string, string> = { ollama: 'Ollama', openai: 'OpenAI', anthropic: 'Anthropic', bedrock: 'Amazon Bedrock' }
 
 /** What every AI reading of the page carries about how it was made. */
 export type ReadingMeta = { provider: string; model?: string; generatedAt: string; aiFailed?: boolean }

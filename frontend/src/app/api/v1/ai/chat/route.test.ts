@@ -260,6 +260,18 @@ async function ask(body: Record<string, unknown> = {}) {
 }
 
 describe('POST /api/v1/ai/chat', () => {
+  it('keeps Bedrock tool IDs across a Converse follow-up', async () => {
+    aiSettings = { enabled: true, provider: 'bedrock', bedrockKey: 'fixture', bedrockModel: 'converse/example' }
+    fetchMock.mockResolvedValueOnce(Response.json({
+      output: { message: { content: [{ toolUse: { toolUseId: 'id-1', name: 'rank_guest_hardware', input: { metric: 'vcpus' } } }] } },
+      stopReason: 'tool_use'
+    })).mockResolvedValueOnce(Response.json({ output: { message: { content: [{ text: 'done' }] } }, stopReason: 'end_turn' }))
+    const result = await ask()
+
+    expect(await readJson<any>(result)).toMatchObject({ response: 'done', provider: 'bedrock' })
+    expect(sentBody(1).messages.at(-1).content[0].toolResult.toolUseId).toBe('id-1')
+  })
+
   it('honours an RBAC denial from checkPermission', async () => {
     const denied = new Response(JSON.stringify({ error: 'forbidden' }), { status: 403 })
 

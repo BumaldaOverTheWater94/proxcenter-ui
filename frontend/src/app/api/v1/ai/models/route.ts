@@ -4,6 +4,9 @@ import { NextResponse } from 'next/server'
 import { checkPermission, PERMISSIONS } from "@/lib/rbac"
 import { validateAIUrl } from "@/lib/ai/url-guard"
 import { resolveMaskedAiSecrets } from "@/lib/ai/storedSecrets"
+import { bedrockModels } from '@/lib/ai/bedrock/client'
+import { bedrockConfig } from '@/lib/ai/bedrock/settings'
+import { getCurrentTenantId } from '@/lib/tenant'
 import { fetchOllamaCapabilities } from "@/lib/ai/ollama"
 import { requireFeature } from "@/lib/auth/requireEnterprise"
 import { Features } from "@/lib/license/features"
@@ -113,7 +116,10 @@ export async function POST(request: Request) {
 
     let models: string[] = []
 
-    if (provider === 'openai') {
+    if (provider === 'bedrock') {
+      const config = bedrockConfig(body, await getCurrentTenantId())
+      models = await bedrockModels(config, AbortSignal.timeout(TIMEOUT_MS))
+    } else if (provider === 'openai') {
       models = await fetchOpenAIModels(openaiKey, openaiBaseUrl)
     } else if (provider === 'anthropic') {
       models = await fetchAnthropicModels(anthropicKey)

@@ -60,6 +60,7 @@ import { getThemeTokens } from '@configs/globalThemeTokens'
 import SshSudoCell, { sudoMode } from '@/components/settings/SshSudoCell'
 import { useConnectionsManagement } from '@/hooks/useConnectionsManagement'
 import { useAISettings } from '@/hooks/useAISettings'
+import BedrockSettings from '@/components/settings/BedrockSettings'
 import { isQualifiedOllamaModel, QUALIFIED_OLLAMA_MODELS } from '@/lib/ai/qualifiedModels'
 import { useGreenSettings } from '@/hooks/useGreenSettings'
 
@@ -2106,8 +2107,19 @@ function AIModelSettings() {
                       {t('settings.anthropicCloudOption')}
                     </Box>
                   </MenuItem>
+                  <MenuItem value='bedrock'>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                      <i className='ri-cloud-line' />
+                      Amazon Bedrock
+                    </Box>
+                  </MenuItem>
                 </Select>
               </FormControl>
+
+              {settings.provider === 'bedrock' && (
+                <BedrockSettings settings={settings} setSettings={setSettings} models={availableModels}
+                  loading={loadingModels} refresh={loadModels} />
+              )}
 
               {/* Ollama Settings */}
               {settings.provider === 'ollama' && (

@@ -25,6 +25,14 @@ afterEach(() => {
 })
 
 describe("sealAiSecret / openAiSecret", () => {
+  it("seals Bedrock credentials, masks them and retains the same tenant's stored key", () => {
+    const sealed = mergeAiSecretUpdate({ bedrockKey: "fixture" }, null)
+    expect(isSealedAiSecret(sealed.bedrockKey)).toBe(true)
+    const masked = maskAiSecrets(sealed)
+    expect(masked.bedrockKey).toBe(AI_SECRET_MASK)
+    expect(openAiSecrets(mergeAiSecretUpdate(masked, sealed)).bedrockKey).toBe("fixture")
+  })
+
   it("round-trips a key through the enc: envelope", () => {
     const sealed = sealAiSecret("sk-live-123")
     expect(isSealedAiSecret(sealed)).toBe(true)
@@ -64,6 +72,8 @@ describe("maskAiSecrets", () => {
       openaiKeySet: true,
       anthropicKey: "",
       anthropicKeySet: false,
+      bedrockKey: "",
+      bedrockKeySet: false,
     })
     expect(JSON.stringify(out)).not.toContain("enc:")
   })
@@ -101,6 +111,7 @@ describe("mergeAiSecretUpdate", () => {
     const out = mergeAiSecretUpdate({ openaiKey: AI_SECRET_MASK }, null)
     expect(out.openaiKey).toBe("")
     expect(out.anthropicKey).toBe("")
+    expect(out.bedrockKey).toBe("")
   })
 
   it("never writes the mask itself", () => {

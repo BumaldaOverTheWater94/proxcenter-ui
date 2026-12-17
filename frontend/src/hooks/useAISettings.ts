@@ -16,7 +16,7 @@ async function fetchJson(url: string, init?: RequestInit) {
   return json
 }
 
-interface AISettingsState {
+export interface AISettingsState {
   enabled: boolean
   provider: string
   ollamaUrl: string
@@ -26,6 +26,11 @@ interface AISettingsState {
   openaiModel: string
   anthropicKey?: string
   anthropicModel?: string
+  bedrockService: 'runtime' | 'mantle'
+  bedrockModel: string
+  bedrockRegion: string
+  bedrockIam: boolean
+  bedrockKey: string
 }
 
 const defaultSettings: AISettingsState = {
@@ -36,6 +41,11 @@ const defaultSettings: AISettingsState = {
   openaiKey: '',
   openaiBaseUrl: '',
   openaiModel: 'gpt-4.1-nano',
+  bedrockService: 'runtime',
+  bedrockModel: 'converse/us.amazon.nova-lite-v1:0',
+  bedrockRegion: 'us-east-1',
+  bedrockIam: false,
+  bedrockKey: '',
 }
 
 export function useAISettings() {
@@ -116,13 +126,18 @@ export function useAISettings() {
     }
   }, [settings])
 
+  const {
+    provider, ollamaUrl, openaiKey, openaiBaseUrl, anthropicKey,
+    bedrockIam, bedrockKey, bedrockRegion, bedrockService
+  } = settings
+  const canList = !(
+    (provider === 'ollama' && !ollamaUrl) ||
+    (provider === 'openai' && !openaiKey) ||
+    (provider === 'anthropic' && !anthropicKey) ||
+    (provider === 'bedrock' && (!bedrockRegion || (!bedrockIam && !bedrockKey)))
+  )
   const loadModels = useCallback(async () => {
-    const { provider, ollamaUrl, openaiKey, openaiBaseUrl, anthropicKey } = settings
-
-    // Check required fields per provider
-    if (provider === 'ollama' && !ollamaUrl) return
-    if (provider === 'openai' && !openaiKey) return
-    if (provider === 'anthropic' && !anthropicKey) return
+    if (!canList) return
 
     setLoadingModels(true)
 
@@ -130,7 +145,9 @@ export function useAISettings() {
       const res = await fetch('/api/v1/ai/models', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider, ollamaUrl, openaiKey, openaiBaseUrl, anthropicKey }),
+        body: JSON.stringify(provider === 'bedrock'
+          ? { provider, bedrockService, bedrockRegion, bedrockIam, bedrockKey: bedrockIam ? '' : bedrockKey }
+          : { provider, ollamaUrl, openaiKey, openaiBaseUrl, anthropicKey }),
       })
 
       const json = await res.json()
@@ -144,7 +161,7 @@ export function useAISettings() {
     } finally {
       setLoadingModels(false)
     }
-  }, [settings])
+  }, [canList, provider, ollamaUrl, openaiKey, openaiBaseUrl, anthropicKey, bedrockService, bedrockRegion, bedrockIam, bedrockKey])
 
   // Load settings on mount
   useEffect(() => {
@@ -153,30 +170,19 @@ export function useAISettings() {
 
   // Debounced auto-load models when provider/URL/key change
   useEffect(() => {
-    const { provider, ollamaUrl, openaiKey, anthropicKey } = settings
-
-    // Clear models when conditions not met
-    if (
-      (provider === 'ollama' && !ollamaUrl) ||
-      (provider === 'openai' && !openaiKey) ||
-      (provider === 'anthropic' && !anthropicKey)
-    ) {
-      setAvailableModels([])
-      setModelToolCalling({})
-
-      return
-    }
-
+    if (!canList) return
     if (debounceRef.current) clearTimeout(debounceRef.current)
 
     debounceRef.current = setTimeout(() => {
+      setAvailableModels([])
+      setModelToolCalling({})
       void loadModels()
     }, 500)
 
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current)
     }
-  }, [settings.provider, settings.ollamaUrl, settings.openaiKey, settings.openaiBaseUrl, settings.anthropicKey, loadModels])
+  }, [canList, loadModels])
 
   return {
     settings,
@@ -185,8 +191,8 @@ export function useAISettings() {
     testResult,
     setTestResult,
     saving,
-    availableModels,
-    modelToolCalling,
+    availableModels: canList ? availableModels : [],
+    modelToolCalling: canList ? modelToolCalling : {},
     loadingModels,
     loadSettings,
     saveSettings,

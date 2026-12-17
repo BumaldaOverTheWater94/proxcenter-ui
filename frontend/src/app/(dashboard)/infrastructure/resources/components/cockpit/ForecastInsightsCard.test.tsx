@@ -82,6 +82,12 @@ function rowOf(scope: string): HTMLElement {
 }
 
 describe('ForecastInsightsCard frame', () => {
+  it('credits the Bedrock provider and model on a forecast', () => {
+    renderCard({ insights: insights({ provider: 'bedrock', model: 'converse/nova' }) })
+
+    expect(screen.getByText(/converse\/nova via Amazon Bedrock/)).toBeInTheDocument()
+  })
+
   it('shows the forecast title and idle subtitle before any reading, and regenerates on click', () => {
     const { onRegenerate } = renderCard()
 

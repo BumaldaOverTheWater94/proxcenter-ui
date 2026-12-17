@@ -200,8 +200,13 @@ export function emptyAnswerText(locale: string): string {
  */
 export function userTextOf(messages: Array<{ role?: string; content?: unknown }>): string {
   return messages
-    .filter(m => m?.role === 'user' && typeof m.content === 'string')
-    .map(m => m.content as string)
+    .filter(m => m?.role === 'user')
+    .flatMap(m => {
+      if (typeof m.content === 'string') return [m.content]
+      if (!Array.isArray(m.content)) return []
+
+      return m.content.filter(p => p?.type === 'text' && typeof p.text === 'string').map(p => p.text as string)
+    })
     .join('\n')
     .toLowerCase()
 }

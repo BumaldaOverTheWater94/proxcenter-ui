@@ -83,6 +83,57 @@ const openWidget = async () => {
 }
 
 describe('AIChatWidget', () => {
+  const openBedrock = async () => {
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url === '/api/v1/ai/status') {
+        return Response.json({ data: { ...SETTINGS.data, provider: 'bedrock', model: 'converse/example' } })
+      }
+
+      return streamReply(init)
+    })
+    render(<AIChatWidget available />)
+    await openWidget()
+  }
+
+  it('attaches the selected image inline to a Bedrock user message', async () => {
+    await openBedrock()
+    const file = new File(['x'], 'sample.png', { type: 'image/png' })
+
+    fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [file] } })
+    await screen.findByText('sample.png')
+    const input = screen.getByPlaceholderText('ai.askQuestion')
+
+    fireEvent.change(input, { target: { value: 'Check this' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await screen.findByAltText('sample.png')
+    const turn = fetchMock.mock.calls.find(([url]) => url.endsWith('/chat/stream'))
+
+    expect(JSON.parse(turn![1]!.body!).messages[0].content).toEqual([
+      { type: 'text', text: 'Check this' },
+      { type: 'image_url', image_url: { url: 'data:image/png;base64,eA==' } }
+    ])
+  })
+
+  it('keeps partial Bedrock text without replaying a failed stream', async () => {
+    await openBedrock()
+    let sent = false
+
+    streamReply = () => new Response(new ReadableStream({
+      pull(controller) {
+        if (sent) return controller.error(new Error('Stream interrupted'))
+        sent = true
+        controller.enqueue(new TextEncoder().encode('Partial answer'))
+      }
+    }))
+    const input = screen.getByPlaceholderText('ai.askQuestion')
+
+    fireEvent.change(input, { target: { value: 'Check this' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await screen.findByText('Stream interrupted')
+    expect(screen.getByText('Partial answer')).toBeTruthy()
+    expect(fetchMock.mock.calls.some(([url]) => url.endsWith('/ai/chat'))).toBe(false)
+  })
+
   it('says actions on approval instead of read-only when the status reports actions on', async () => {
     fetchMock.mockImplementation(async (url: string) => {
       if (url === '/api/v1/ai/status') return new Response(JSON.stringify({ data: { ...SETTINGS.data, actionsEnabled: true } }))

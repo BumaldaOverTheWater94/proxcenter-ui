@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { renderHook, waitFor, cleanup } from '@testing-library/react'
+import { act, renderHook, waitFor, cleanup } from '@testing-library/react'
 
 import { useAISettings } from './useAISettings'
 
@@ -26,6 +26,22 @@ afterEach(() => {
 })
 
 describe('useAISettings', () => {
+  it('sends only AWS routing fields when listing Bedrock models with IAM', async () => {
+    const { result } = renderHook(() => useAISettings())
+
+    await waitFor(() => expect(result.current.settings.enabled).toBe(true))
+    act(() => result.current.setSettings(current => ({
+      ...current, provider: 'bedrock', bedrockIam: true, bedrockService: 'mantle',
+      bedrockKey: 'old key', openaiKey: 'other key'
+    })))
+    await act(async () => { await result.current.loadModels() })
+    const call = fetchSpy.mock.calls.find(c => c[0] === '/api/v1/ai/models')!
+
+    expect(JSON.parse(call[1].body)).toEqual({
+      provider: 'bedrock', bedrockService: 'mantle', bedrockRegion: 'us-east-1', bedrockIam: true, bedrockKey: ''
+    })
+  })
+
   it('loads the saved settings on mount', async () => {
     const { result } = renderHook(() => useAISettings())
 

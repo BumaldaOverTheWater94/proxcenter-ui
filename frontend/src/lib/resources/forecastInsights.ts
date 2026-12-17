@@ -1,5 +1,6 @@
 import { linearRegression } from '@/app/(dashboard)/infrastructure/resources/algorithms/linearRegression'
 import type { PredictiveAlert } from '@/app/(dashboard)/infrastructure/resources/types'
+import type { AiTarget } from '@/lib/ai/complete'
 
 import type { ClusterCapacity, StoppedAllocation, StoragePoolCapacity, Thresholds } from './capacity'
 
@@ -85,7 +86,7 @@ export type ForecastOutlookItem = {
 }
 
 export type ForecastInsights = {
-  provider: 'basic' | 'ollama' | 'openai' | 'anthropic'
+  provider: 'basic' | AiTarget['provider']
   model?: string
   generatedAt: string
   summary: string

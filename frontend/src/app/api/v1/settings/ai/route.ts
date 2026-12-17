@@ -23,6 +23,11 @@ const DEFAULT_AI_SETTINGS = {
   openaiModel: 'gpt-4.1-nano',
   anthropicKey: '',
   anthropicModel: 'claude-haiku-4-5-20251001',
+  bedrockService: 'runtime',
+  bedrockRegion: 'us-east-1',
+  bedrockModel: 'converse/us.amazon.nova-lite-v1:0',
+  bedrockIam: false,
+  bedrockKey: '',
 }
 
 // Tenant-scoped on purpose (not provider-only): each tenant may run its own

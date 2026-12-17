@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // The IaaS tenant gate is covered by src/lib/ai/iaasTenantAi.test.ts; the caller here is the provider.
 vi.mock("@/lib/tenant/iaasGuard", () => ({ denyIaasTenant: async () => null }))
+vi.mock('@/lib/tenant', () => ({ getCurrentTenantId: async () => 't1' }))
 
 import { callRoute, readJson } from '@/__tests__/setup/route-test'
 
@@ -96,6 +97,17 @@ function jsonOk(body: unknown): Response {
 }
 
 describe('POST /api/v1/ai/test', () => {
+  it('runs a Messages probe on Mantle with the selected model', async () => {
+    fetchMock.mockResolvedValue(jsonOk({ content: [{ type: 'text', text: 'OK' }], stop_reason: 'end_turn' }))
+    const res = await callRoute(await importHandler(), {
+      body: { provider: 'bedrock', bedrockService: 'mantle', bedrockKey: 'fixture', bedrockModel: 'messages/example' }
+    })
+
+    expect(await readJson<any>(res)).toMatchObject({ success: true, response: 'OK', provider: 'bedrock' })
+    expect(probeCalls()[0][0]).toBe('https://bedrock-mantle.us-east-1.api.aws/anthropic/v1/messages')
+    expect(probeCalls()[0][1].headers['x-api-key']).toBe('fixture')
+  })
+
   it('honours an RBAC denial from checkPermission', async () => {
     const denied = new Response(JSON.stringify({ error: 'forbidden' }), { status: 403 })
 
@@ -429,10 +441,10 @@ describe('POST /api/v1/ai/test', () => {
   it('returns 500 for an unknown provider', async () => {
     const handler = await importHandler()
 
-    const res = await callRoute(handler, { body: { provider: 'bedrock' } })
+    const res = await callRoute(handler, { body: { provider: 'unknown' } })
 
     expect(res.status).toBe(500)
-    expect((await readJson<any>(res)).error).toMatch(/Unknown provider: bedrock/)
+    expect((await readJson<any>(res)).error).toMatch(/Unknown provider: unknown/)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 

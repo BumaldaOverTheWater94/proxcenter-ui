@@ -4,6 +4,9 @@ import { NextResponse } from 'next/server'
 import { checkPermission, PERMISSIONS } from "@/lib/rbac"
 import { validateAIUrl } from "@/lib/ai/url-guard"
 import { resolveMaskedAiSecrets } from "@/lib/ai/storedSecrets"
+import { bedrockChat } from '@/lib/ai/bedrock/client'
+import { bedrockConfig } from '@/lib/ai/bedrock/settings'
+import { getCurrentTenantId } from '@/lib/tenant'
 import { getRequestLocale, languageInstruction } from "@/lib/ai/locale"
 import { fetchOllamaCapabilities, OllamaProbeTimeoutError, probeOllamaModel } from "@/lib/ai/ollama"
 import { preflightVerdict } from "@/lib/ai/qualifiedModels"
@@ -42,6 +45,18 @@ export async function POST(request) {
     // the settings object, so the cookie is the sole locale signal here).
     const locale = await getRequestLocale()
     const probePrompt = `Reply in one sentence: are you functional?\n${languageInstruction(locale)}`
+
+    if (settings.provider === 'bedrock') {
+      const config = bedrockConfig(settings, await getCurrentTenantId())
+      const model = settings.bedrockModel
+      const reply = await bedrockChat(config, {
+        model, messages: [{ role: 'user', content: probePrompt }], max_tokens: 384
+      }, AbortSignal.timeout(45_000))
+      const response = reply.choices[0]?.message?.content
+      if (!response) throw new Error('Bedrock did not return an answer')
+
+      return NextResponse.json({ success: true, response, provider: 'bedrock', model })
+    }
 
     if (settings.provider === 'ollama') {
       // Test Ollama

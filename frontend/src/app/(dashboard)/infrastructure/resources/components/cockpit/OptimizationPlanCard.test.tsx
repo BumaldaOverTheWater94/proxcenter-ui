@@ -85,6 +85,12 @@ function rowOf(label: string): HTMLElement {
 }
 
 describe('OptimizationPlanCard frame', () => {
+  it('credits the Bedrock provider and model on an optimisation plan', () => {
+    renderCard({ plan: plan({ provider: 'bedrock', model: 'messages/haiku' }) })
+
+    expect(screen.getByText(/messages\/haiku via Amazon Bedrock/)).toBeInTheDocument()
+  })
+
   it('shows the plan title, idle subtitle and regenerate action before any plan', () => {
     const { onRegenerate } = renderCard()
 

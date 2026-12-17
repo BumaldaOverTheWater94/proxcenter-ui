@@ -673,6 +673,14 @@ describe('an empty turn', () => {
 })
 
 describe('grounding the cluster argument in what the user wrote', () => {
+  it('grounds on the image caption without using image bytes or tool results', () => {
+    expect(userTextOf([{ role: 'user', content: [
+      { type: 'text', text: 'Check PVE-DR' },
+      { type: 'image_url', image_url: { url: 'data:image/png;base64,PVE-PROD' } },
+      { type: 'tool_result', content: 'PVE-PROD' }
+    ] }])).toBe('check pve-dr')
+  })
+
   it('keeps only the string user turns, lower-cased, ignoring tool results', () => {
     expect(userTextOf([
       { role: 'system', content: 'Clusters: PVE-PROD, PVE-DR' },

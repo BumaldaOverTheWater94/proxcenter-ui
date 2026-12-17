@@ -47,6 +47,7 @@ type ToolCall = { name: string; ok: boolean }
 type ChatMessage = {
   role: 'user' | 'assistant'
   content: string
+  image?: { name: string; url: string }
   /** The tools of the round being run, while the answer is still empty. */
   toolActivity?: string[]
   toolTrace?: ToolCall[]
@@ -231,6 +232,8 @@ const UserMessage = ({ message }: { message: ChatMessage }) => (
         color: 'text.primary'
       })}
     >
+      {message.image && <Box component='img' src={message.image.url} alt={message.image.name}
+        sx={{ maxHeight: 160, maxWidth: '100%', borderRadius: 1, display: 'block', mb: 1 }} />}
       <Typography sx={{ fontSize: '0.875rem', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.6 }}>
         {message.content}
       </Typography>
@@ -522,6 +525,8 @@ export default function AIChatWidget({ available }: { available: boolean }) {
   const locale = useLocale()
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
+  const [image, setImage] = useState<ChatMessage['image']>()
+  const imageInput = useRef<HTMLInputElement>(null)
   const [loading, setLoading] = useState(false)
   const [streaming, setStreaming] = useState(false)
   const [aiEnabled, setAiEnabled] = useState<boolean | null>(null)
@@ -610,11 +615,16 @@ export default function AIChatWidget({ available }: { available: boolean }) {
   const sendMessage = useCallback(async (text: string) => {
     if (!text.trim() || loading) return
 
-    const userMessage: ChatMessage = { role: 'user', content: text.trim() }
+    const userMessage: ChatMessage = { role: 'user', content: text.trim(), image }
 
     // The stored messages also carry the tool activity shown in the bubbles
     // (#459); the providers only ever get the conversation itself.
-    const history = [...messages, userMessage].map(m => ({ role: m.role, content: historyContent(m) }))
+    const history = [...messages, userMessage].map(m => ({
+      role: m.role,
+      content: m.image && aiSettings?.provider === 'bedrock'
+        ? [{ type: 'text', text: historyContent(m) }, { type: 'image_url', image_url: { url: m.image.url } }]
+        : historyContent(m)
+    }))
 
     const controller = new AbortController()
 
@@ -622,6 +632,7 @@ export default function AIChatWidget({ available }: { available: boolean }) {
     stickRef.current = true
     setMessages(prev => [...prev, userMessage, { role: 'assistant', content: '' }])
     setInput('')
+    setImage(undefined)
     setLoading(true)
     setStreaming(true)
     setError(null)
@@ -722,6 +733,15 @@ export default function AIChatWidget({ available }: { available: boolean }) {
         return
       }
 
+      // A partially streamed Bedrock turn may already have proposed an
+      // action. Keep the partial answer without replaying the request.
+      if (aiSettings?.provider === 'bedrock' && (fullContent || toolActivity)) {
+        publish({ stopped: true })
+        setError((e as Error)?.message || t('ai.unknownError'))
+
+        return
+      }
+
       // Si le streaming échoue, essayer l'API normale
       try {
         const res = await fetch('/api/v1/ai/chat', {
@@ -771,7 +791,7 @@ export default function AIChatWidget({ available }: { available: boolean }) {
     // `locale` is a dependency: without it the callback keeps the locale
     // captured at mount and a language switch mid-conversation would keep
     // asking the model for the previous language.
-  }, [messages, loading, locale, t, conversationId])
+  }, [messages, loading, locale, t, conversationId, image, aiSettings?.provider])
 
   const handleStop = () => abortControllerRef.current?.abort()
 
@@ -787,6 +807,7 @@ export default function AIChatWidget({ available }: { available: boolean }) {
     abortControllerRef.current?.abort()
     exec.reset()
     setConversationId(newConversationId())
+    setImage(undefined)
     setMessages([])
     setError(null)
   }
@@ -968,6 +989,7 @@ export default function AIChatWidget({ available }: { available: boolean }) {
 
           {/* Input */}
           <Box sx={{ px: 5, pt: 3, pb: 2.5, borderTop: 1, borderColor: 'divider', bgcolor: 'background.paper', flexShrink: 0 }}>
+            {image && <Chip label={image.name} onDelete={() => setImage(undefined)} sx={{ mb: 1, maxWidth: '100%' }} />}
             <Paper
               elevation={0}
               sx={theme => ({
@@ -989,6 +1011,27 @@ export default function AIChatWidget({ available }: { available: boolean }) {
                 }
               })}
             >
+              {aiSettings?.provider === 'bedrock' && (
+                <>
+                  <input hidden type='file' ref={imageInput} accept='image/png,image/jpeg,image/gif,image/webp'
+                    aria-label={t('ai.attachImage')}
+                    onChange={event => {
+                      const file = event.target.files?.[0]
+                      event.target.value = ''
+                      if (!file || !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) return
+                      const reader = new FileReader()
+
+                      reader.onload = () => setImage({ name: file.name, url: String(reader.result) })
+                      reader.onerror = () => setError(t('ai.imageReadError'))
+                      reader.readAsDataURL(file)
+                    }} />
+                  <Tooltip title={t('ai.attachImage')}>
+                    <IconButton disabled={loading} aria-label={t('ai.attachImage')} onClick={() => imageInput.current?.click()}>
+                      <i className='ri-image-add-line' />
+                    </IconButton>
+                  </Tooltip>
+                </>
+              )}
               <InputBase
                 inputRef={inputRef}
                 fullWidth

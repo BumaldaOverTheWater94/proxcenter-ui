@@ -365,7 +365,20 @@ describe('POST /api/v1/ai/chat/stream', () => {
     expect(await res.text()).toBe('pve1 is busiest')
   })
 
-  it('rejects a non-Ollama provider before gathering any infrastructure data', async () => {
+  it('streams Bedrock text into the drawer without exposing provider events', async () => {
+    aiSettings = { enabled: true, provider: 'bedrock', bedrockKey: 'fixture', bedrockModel: 'responses/example' }
+    fetchMock.mockResolvedValueOnce(new Response([
+      'data: {"type":"response.output_text.delta","delta":"Hi"}',
+      'data: {"type":"response.completed","response":{"status":"completed"}}'
+    ].join('\n\n') + '\n\n'))
+
+    const res = await ask()
+    expect(await res.text()).toBe('Hi')
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string)
+    expect(body).toMatchObject({ stream: true, store: false, model: 'example' })
+  })
+
+  it('rejects an unsupported provider before gathering any infrastructure data', async () => {
     aiSettings = { ...OLLAMA_SETTINGS, provider: 'openai' }
 
     const res = await ask()
